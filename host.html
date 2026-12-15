@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1f2a">
+  <title>도전! 골든벨 - 게임 진행(선생님)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔔</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script type="module" src="js/host.js"></script>
+</head>
+<body class="game-page">
+  <canvas id="world" tabindex="0"></canvas>
+
+  <!-- 준비: 선생님 캐릭터 + 진행 설정 -->
+  <section id="setup" class="overlay setup">
+    <div class="panel setup-panel">
+      <header class="join-head">
+        <h1 class="logo">🔔 게임 방 열기</h1>
+        <a href="teacher.html" class="btn small" id="back-link">← 문제 화면으로</a>
+      </header>
+      <div id="quiz-info" class="room-chip" style="align-self:flex-start"></div>
+      <div id="resume" class="resume-box hidden">
+        <p id="resume-text"></p>
+        <button id="resume-yes" class="btn blue" type="button">이어서 하기</button>
+        <button id="resume-no" class="btn small" type="button">새로 시작</button>
+      </div>
+      <label class="field">
+        <span>선생님 이름 (캐릭터 이름표)</span>
+        <input id="t-name" class="nick-input" maxlength="10" value="선생님">
+      </label>
+      <div>
+        <div class="field" style="margin-bottom:6px"><span>선생님 캐릭터 꾸미기 — 게임 중에 돌아다니며 학생들을 관찰할 수 있어요</span></div>
+        <div id="avatar-box"></div>
+      </div>
+      <div>
+        <div class="field" style="margin-bottom:6px"><span>진행 방식</span></div>
+        <div class="settings-grid">
+          <label class="check"><input type="checkbox" id="set-interim"> 자동 진행할 때 중간 순위도 보여주기</label>
+          <label class="check"><input type="checkbox" id="set-reset"> 문제마다 학생들을 출발선 뒤로 모으기</label>
+          <label class="check"><input type="checkbox" id="set-auto"> 정답 공개 후 자동으로 다음 진행</label>
+          <label class="check"><input type="checkbox" id="set-sound"> 효과음</label>
+          <label class="check"><input type="checkbox" id="set-music"> 배경음악</label>
+        </div>
+      </div>
+      <button id="open-room" class="btn big primary" type="button">🚪 게임 방 열기</button>
+      <p id="setup-status" class="status"></p>
+    </div>
+  </section>
+
+  <!-- 게임 HUD (선생님) -->
+  <section id="hud" class="hud host-hud hidden">
+    <div class="host-top">
+      <div class="chip glass"><span class="logo-sm">🔔 골든벨</span><span id="title-chip" style="font-size:.85rem;color:#cfe0ff"></span></div>
+      <div class="chip glass">방 코드 <b id="code-chip">-----</b><span id="net-dot" class="conn-dot"></span></div>
+      <div class="chip glass">👥 <span id="count-chip">0</span>명</div>
+      <div class="grow"></div>
+      <div class="chip glass" style="gap:6px">
+        <button id="btn-sfx" class="btn small ghost" type="button" title="효과음">🔊</button>
+        <button id="btn-music" class="btn small ghost" type="button" title="배경음악">🎵</button>
+        <button id="btn-qr" class="btn small ghost" type="button" title="참가 QR 보이기/숨기기">QR</button>
+      </div>
+    </div>
+
+    <div id="join-box" class="join-panel-host glass">
+      <div style="font-weight:700;margin-bottom:6px">📱 참가하기</div>
+      <canvas id="qr"></canvas>
+      <div class="url" id="join-url"></div>
+      <div class="code" id="join-code"></div>
+      <button id="copy-link" class="btn small" type="button">🔗 링크 복사</button>
+    </div>
+
+    <aside id="players" class="players-panel glass">
+      <h3><span>참가자 <span id="pcount">0</span></span><button id="players-toggle" type="button">접기</button></h3>
+      <ol id="plist" class="plist"></ol>
+    </aside>
+
+    <div id="qbanner" class="qbanner glass hidden">
+      <div class="qb-head"><span id="qb-num"></span><span id="qb-pts"></span></div>
+      <div class="qb-text" id="qb-text"></div>
+      <div class="qb-timer" id="qb-timer"><div class="qb-bar" id="qb-bar"></div><span id="qb-sec"></span></div>
+    </div>
+    <div id="msg" class="msg-banner hidden"></div>
+
+    <div class="cam-bar">
+      <button class="btn small ghost cam" data-cam="follow" type="button">🧍 내 캐릭터</button>
+      <button class="btn small ghost cam" data-cam="overview" type="button">🎥 전체 보기</button>
+      <button class="btn small ghost cam" data-cam="screen" type="button">🖥 문제 화면</button>
+      <button id="btn-fly" class="btn small ghost" type="button" title="F키">🕊 날기</button>
+    </div>
+
+    <div class="control-bar glass">
+      <span id="phase-label" class="phase-label">대기 중</span>
+      <span id="live" class="live-counts hidden"><span class="O">⭕ <b id="lc-o">0</b></span><span class="X">❌ <b id="lc-x">0</b></span><span>미선택 <b id="lc-n">0</b></span></span>
+      <button id="btn-next" class="btn primary" type="button">▶ 게임 시작</button>
+      <button id="btn-practice" class="btn small blue" type="button" title="점수 없이 사칙연산 2문제로 움직임을 연습해요">🎯 연습 문제</button>
+      <button id="btn-tie" class="btn small red hidden" type="button">⚔ 동점 결정전</button>
+      <button id="btn-pause" class="btn small" type="button">⏸ 멈춤</button>
+      <button id="btn-plus" class="btn small" type="button">+5초</button>
+      <button id="btn-rank" class="btn small hidden" type="button" title="R키">🏅 중간 순위</button>
+      <button id="btn-results" class="btn small hidden" type="button">📋 결과표</button>
+      <button id="btn-end" class="btn small red" type="button">종료</button>
+    </div>
+    <!-- 태블릿/휴대폰용 조작 -->
+    <div id="joystick" class="joystick host-joy"><div class="knob"></div></div>
+    <div class="host-touch-actions">
+      <button id="btn-punch" class="btn punch" type="button" title="팔 휘두르기">👊</button>
+      <button id="btn-jump" class="btn jump primary" type="button">점프</button>
+    </div>
+    <div class="help" style="left:auto;right:10px;bottom:14px;text-align:right" id="host-help">방향키 이동 · 클릭 팔 휘두르기 · Enter 다음 · R 중간 순위 · P 멈춤 · F 날기(스페이스↑ 시프트↓) · C 카메라</div>
+  </section>
+
+  <!-- 결과표 -->
+  <div id="results" class="overlay hidden" style="background:rgba(10,14,24,.5)">
+    <div class="panel result-panel">
+      <div class="modal-head"><h3>📋 최종 결과</h3><button id="results-close" class="btn small" type="button">닫기</button></div>
+      <div class="modal-body"><table class="result-table"><thead><tr><th>순위</th><th>닉네임</th><th class="num">점수</th><th class="num">맞힌 문제</th></tr></thead><tbody id="results-body"></tbody></table></div>
+      <div class="modal-foot">
+        <button id="btn-csv" class="btn blue" type="button">📥 결과 저장 (엑셀 CSV)</button>
+        <button id="btn-again" class="btn" type="button">🔁 같은 문제로 다시 하기</button>
+        <a class="btn" href="teacher.html">📝 문제 화면으로</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="fatal" class="overlay conn hidden">
+    <div class="panel"><p id="fatal-msg" style="margin:0 0 12px"></p><a class="btn primary" href="teacher.html">문제 화면으로</a></div>
+  </div>
+</body>
+</html>

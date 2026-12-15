@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6ec6ff">
+  <title>도전! 골든벨</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔔</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="landing">
+    <div class="cloud" style="top:12%;width:90px;animation-duration:70s"></div>
+    <div class="cloud" style="top:24%;width:60px;animation-duration:55s;animation-delay:-20s"></div>
+    <div class="cloud" style="top:6%;width:120px;animation-duration:90s;animation-delay:-50s"></div>
+
+    <div class="panel landing-card">
+      <h1 class="title-big">🔔 도전! 골든벨</h1>
+      <p class="subtitle">캐릭터를 움직여 O와 X로 답하는 3D 퀴즈 게임</p>
+      <div class="role-grid">
+        <div class="role">
+          <h2>🎮 학생 · 게임 참여하기</h2>
+          <form class="code-row" id="join-form">
+            <input id="code" maxlength="8" placeholder="방 코드" autocomplete="off" aria-label="방 코드">
+            <button class="btn blue" type="submit">입장 ▶</button>
+          </form>
+          <p style="margin:8px 0 0;font-size:.8rem;color:#6b7280">선생님 화면의 QR 코드를 찍으면 바로 들어갈 수 있어요.</p>
+        </div>
+        <div class="role">
+          <h2>🧑‍🏫 선생님 · 문제 만들고 방 열기</h2>
+          <button id="teacher-btn" class="btn primary" type="button">🔒 문제 만들기 / 게임 열기 →</button>
+        </div>
+      </div>
+      <p class="foot-note">설치 없이 브라우저에서 바로 동작해요 · 선생님 화면이 게임 방이 되어 학생 기기와 직접 연결돼요(P2P)</p>
+    </div>
+  </main>
+  <script>
+    const input = document.getElementById('code');
+    input.addEventListener('input', () => { input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+    document.getElementById('join-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const c = input.value.trim();
+      if (c.length < 4) { input.focus(); return; }
+      location.href = 'play.html?room=' + encodeURIComponent(c);
+    });
+  </script>
+  <script type="module">
+    import { askPassword, isUnlocked } from './js/auth.js';
+    // 선생님 화면은 비밀번호를 맞혀야 들어갈 수 있다 (처음 비밀번호로 들어오면 문제 화면에서 바로 바꾸는 창이 뜬다)
+    document.getElementById('teacher-btn').addEventListener('click', async () => {
+      if (isUnlocked() || (await askPassword({ cancelable: true }))) location.href = 'teacher.html';
+    });
+  </script>
+</body>
+</html>

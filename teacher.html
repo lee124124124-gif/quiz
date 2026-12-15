@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>도전! 골든벨 - 문제 만들기</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔔</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/teacher.js"></script>
+</head>
+<body class="teacher-page">
+  <header class="t-header">
+    <h1>🔔 도전! 골든벨 · 문제 만들기</h1>
+    <span class="spacer"></span>
+    <button id="change-pw" class="hbtn" type="button">🔑 비밀번호 변경</button>
+    <button id="lock-btn" class="hbtn" type="button" title="이 화면을 잠그고 처음 화면으로">🔒 잠그기</button>
+    <a href="index.html">처음 화면</a>
+  </header>
+
+  <div class="t-layout">
+    <aside class="t-side panel">
+      <h2>📚 내 문제 세트</h2>
+      <ul id="quiz-list" class="quiz-list"></ul>
+      <div class="side-actions">
+        <button id="new-quiz" class="btn small primary" type="button">+ 새 문제 세트</button>
+        <button id="import-json" class="btn small" type="button">백업 불러오기</button>
+        <input type="file" id="json-file" accept=".json,application/json" hidden>
+      </div>
+      <p class="foot-note">문제는 이 컴퓨터 브라우저에만 저장돼요. 다른 컴퓨터에서 쓰려면 "백업 저장"한 파일을 거기서 "백업 불러오기" 하세요.</p>
+    </aside>
+
+    <main class="t-main">
+      <section class="t-card panel">
+        <input id="quiz-title" class="title-input" placeholder="문제 세트 이름 (예: 2학기 과학 골든벨)" maxlength="80" aria-label="문제 세트 이름">
+        <div class="row" style="margin-top:12px;align-items:flex-end">
+          <label class="field">문제당 기본 점수<input type="number" id="def-points" class="num-input" min="1" max="1000"></label>
+          <label class="field">기본 제한시간(초)<input type="number" id="def-time" class="num-input" min="3" max="300"></label>
+          <button id="apply-all" class="btn small" type="button">모든 문제에 적용</button>
+          <span style="flex:1"></span>
+          <button id="dup-quiz" class="btn small" type="button">복제</button>
+          <button id="export-json" class="btn small" type="button">백업 저장</button>
+          <button id="del-quiz" class="btn small red" type="button">삭제</button>
+        </div>
+      </section>
+
+      <section class="t-card panel">
+        <h2>📄 파일로 문제 가져오기</h2>
+        <div id="drop" class="drop" tabindex="0" role="button" aria-label="파일 올리기">
+          <b id="drop-title">PDF · 한글(HWPX) · 워드(DOCX) · 엑셀(XLSX) · TXT 파일을 여기에 끌어다 놓거나 클릭하세요</b>
+          <p>문서 속 문제와 정답(O/X)을 자동으로 찾아서 미리 보여 드려요. 파일은 서버로 보내지 않고 이 컴퓨터에서만 읽어요.</p>
+        </div>
+        <input type="file" id="file" accept=".pdf,.hwpx,.docx,.xlsx,.txt,.csv,.hwp,.doc,.xls,.json" multiple hidden>
+        <div class="import-tools">
+          <button id="paste-btn" class="btn small" type="button">📋 텍스트 붙여넣기</button>
+          <button id="template-btn" class="btn small" type="button">⬇ 문제 양식 예시 받기</button>
+          <button id="help-btn" class="btn small" type="button">❓ 어떤 형식을 알아듣나요?</button>
+        </div>
+        <div id="format-help" class="format-help hidden">
+          <b>이렇게 쓰면 자동으로 알아들어요</b> (한 문서에 섞여 있어도 괜찮아요)
+<pre>1. 물은 100℃에서 끓는다. (O)          ← 끝에 괄호로 정답
+2. 거미는 곤충이다. → X                 ← 화살표 뒤 정답
+3. 고래는 포유류이다.                   ← 다음 줄에 정답/해설
+정답: O
+해설: 새끼를 낳아 젖을 먹여요.
+4. 빛은 소리보다 빠르다. [20점] [10초]  ← 문제마다 점수·시간 따로</pre>
+          <ul style="margin:8px 0 0;padding-left:18px">
+            <li><b>표</b>: 한글·워드·엑셀 표의 <code>번호 | 문제 | 정답 | 점수 | 시간 | 해설</code> 칸 (정답 칸만 있으면 됨)</li>
+            <li><b>맨 끝 정답표</b>: <code>정답</code> 줄 다음에 <code>1.O 2.X 3.O</code> 또는 줄마다 <code>1. O 해설...</code></li>
+            <li>정답은 <code>O X ○ × 참 거짓 맞음 틀림 T F</code> 모두 알아들어요. <code>( O / X )</code> 같은 빈 선택지는 지워요.</li>
+            <li><b>HWP(예전 한글)</b> 파일은 한글에서 <b>HWPX 또는 PDF로 다른 이름 저장</b> 후 올려 주세요.</li>
+            <li>가져온 뒤에도 아래 목록에서 문제·정답·점수·시간을 직접 고칠 수 있어요.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="t-card panel">
+        <div class="row"><h2 style="margin:0;flex:1">✏️ 문제 목록</h2><button id="add-q" class="btn small primary" type="button">+ 문제 직접 추가</button></div>
+        <div id="q-list" class="q-list" style="margin-top:12px"></div>
+        <div class="row" style="margin-top:12px;justify-content:center"><button id="add-q2" class="btn small" type="button">+ 문제 추가</button></div>
+      </section>
+
+      <section class="t-card panel">
+        <div class="row"><h2 style="margin:0;flex:1">⚔ 동점자 결정 문제 <small style="font-weight:400;color:#6b7280">(선택)</small></h2><button id="add-tb" class="btn small" type="button">+ 결정 문제 추가</button></div>
+        <p class="tb-help">모든 문제가 끝났을 때 1~3위 안에 공동 등수가 나오면, 게임 진행 화면에서 이 문제로 <b>동점자끼리만</b> 결정전을 할 수 있어요.
+          맞힌 학생이 앞 순위가 되고, 점수는 바뀌지 않아요. 미리 넣어 두지 않아도 그 자리에서 직접 입력할 수 있어요.</p>
+        <div id="tb-list" class="q-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="sticky-bar">
+    <span class="sum" id="sum"></span>
+    <button id="play" class="btn big primary" type="button">▶ 게임 방 열기</button>
+  </div>
+</body>
+</html>
