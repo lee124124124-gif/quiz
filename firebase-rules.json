@@ -26,6 +26,17 @@
         },
         "$other": { ".validate": false }
       }
+    },
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "quizzes": {
+          "$id": { ".validate": "$id.matches(/^[a-z0-9]{6,20}$/) && newData.isString() && newData.val().length <= 600000" }
+        },
+        "pw": { ".validate": "newData.isString() && newData.val().length <= 300" },
+        "$other": { ".validate": false }
+      }
     }
   }
 }

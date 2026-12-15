@@ -125,6 +125,19 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue-d); }
 .role h2 { margin: 0 0 10px; font-size: 1.15rem; }
 .code-row { display: flex; gap: 8px; }
 .code-row input { flex: 1; text-transform: uppercase; font-size: 1.3rem; letter-spacing: 4px; text-align: center; min-width: 0; }
+.sync-box { margin-top: 14px; padding: 10px 12px; border: 3px solid #bfdbfe; border-radius: 10px; background: #eff6ff; font-size: 0.82rem; line-height: 1.5; }
+.sync-box h3 { margin: 0 0 6px; font-size: 0.9rem; }
+.sync-box p { margin: 0 0 8px; }
+.sync-state { font-weight: 700; }
+.sync-state.ok { color: var(--green-d); }
+.sync-state.wait { color: #92400e; }
+.sync-state.bad, .sync-err { color: var(--red-d); }
+.sync-user { color: var(--ink-2); overflow-wrap: anywhere; }
+.sync-box .sync-tip { margin: 8px 0 0; color: var(--muted); font-size: 0.75rem; }
+.sync-box .sync-err:empty { display: none; }
+.auth-google { background: #eff6ff; border: 2px solid #bfdbfe; border-radius: 10px; padding: 10px 12px; margin-bottom: 4px; }
+.auth-google p { margin: 0 0 8px; font-size: 0.85rem; line-height: 1.5; }
+.auth-hint.first { color: var(--blue-d); font-size: 0.82rem; margin: 0 0 4px; }
 .foot-note { margin-top: 16px; font-size: 0.8rem; color: var(--muted); }
 
 /* ── 문제 만들기(교사) ────────────────────────────── */

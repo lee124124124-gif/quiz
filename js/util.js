@@ -212,3 +212,64 @@ export async function fontsReady(ms = 2500) {
 }
 
 export const FONT = 'Galmuri11, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+
+// ── SHA-256 (crypto.subtle 은 https/localhost 에서만 되므로 직접 계산) ──
+function sha256Bytes(bytes) {
+  const rr = (v, n) => (v >>> n) | (v << (32 - n));
+  const K = [];
+  const H = [];
+  const comp = {};
+  for (let c = 2, n = 0; n < 64; c++) {
+    if (comp[c]) continue;
+    for (let i = c * c; i < 400; i += c) comp[i] = true;
+    if (n < 8) H[n] = (Math.pow(c, 1 / 2) * 4294967296) | 0;
+    K[n++] = (Math.pow(c, 1 / 3) * 4294967296) | 0;
+  }
+  const len = bytes.length;
+  const total = Math.ceil((len + 9) / 64) * 64;
+  const m = new Uint8Array(total);
+  m.set(bytes);
+  m[len] = 0x80;
+  const bits = len * 8;
+  m[total - 4] = (bits >>> 24) & 255;
+  m[total - 3] = (bits >>> 16) & 255;
+  m[total - 2] = (bits >>> 8) & 255;
+  m[total - 1] = bits & 255;
+  m[total - 5] = Math.floor(bits / 4294967296) & 255;
+  const w = new Int32Array(64);
+  const hh = H.slice();
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = (m[off + i * 4] << 24) | (m[off + i * 4 + 1] << 16) | (m[off + i * 4 + 2] << 8) | m[off + i * 4 + 3];
+    for (let i = 16; i < 64; i++) {
+      const s0 = rr(w[i - 15], 7) ^ rr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rr(w[i - 2], 17) ^ rr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let [a, b, c, d, e, f, g, k] = hh;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (k + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const t2 = ((rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      k = g;
+      g = f;
+      f = e;
+      e = (d + t1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) | 0;
+    }
+    hh[0] = (hh[0] + a) | 0;
+    hh[1] = (hh[1] + b) | 0;
+    hh[2] = (hh[2] + c) | 0;
+    hh[3] = (hh[3] + d) | 0;
+    hh[4] = (hh[4] + e) | 0;
+    hh[5] = (hh[5] + f) | 0;
+    hh[6] = (hh[6] + g) | 0;
+    hh[7] = (hh[7] + k) | 0;
+  }
+  return hh.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
+}
+/** 글의 SHA-256 (16진수) */
+export function hashText(text) {
+  return sha256Bytes(new TextEncoder().encode(String(text)));
+}

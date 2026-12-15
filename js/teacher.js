@@ -1,12 +1,15 @@
 // 문제 만들기 화면: 문제 세트 관리, 파일 가져오기(미리보기), 직접 편집.
-import { listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, newQuestion, sanitizeQuiz, isPlayable, clampInt } from './storage.js';
+import { listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, newQuestion, sanitizeQuiz, isPlayable, clampInt, contentText } from './storage.js';
 import { extractLines } from './importers.js';
 import { parseQuestions } from './parser.js';
 import { $, h, toast, debounce, downloadText, storageGet, storageSet } from './util.js';
-import { requireTeacher, promptChangeIfDefault, changePasswordDialog, lockTeacher } from './auth.js';
+import { requireTeacher, promptChangeIfDefault, changePasswordDialog, lockTeacher, isDefaultPassword } from './auth.js';
+import { QuizSync, SYNC_ON } from './cloud-sync.js';
 
 let quizzes = [];
 let cur = null;
+let curText = ''; // 마지막으로 저장(또는 불러온) 내용. 이 탭에서 정말 고쳤을 때만 저장하기 위해 비교한다
+let sync = null; // 여러 PC에서 같은 문제 보기 (구글 로그인)
 
 // ── 불러오기 / 저장 ─────────────────────────────────────
 function load(selectId) {
@@ -17,15 +20,49 @@ function load(selectId) {
     quizzes = [q];
   }
   const id = selectId || new URLSearchParams(location.search).get('quiz') || storageGet('gb-last-quiz', null);
-  cur = getQuiz(id) || getQuiz(quizzes[0].id);
-  storageSet('gb-last-quiz', cur.id);
+  openQuiz(getQuiz(id) || getQuiz(quizzes[0].id));
   renderAll();
+  sync?.touch();
 }
+
+function openQuiz(quiz) {
+  cur = quiz;
+  if (!Array.isArray(cur.tiebreakers)) cur.tiebreakers = [];
+  curText = contentText(cur);
+  storageSet('gb-last-quiz', cur.id);
+}
+
+/** 다른 PC나 다른 탭에서 문제가 바뀌었을 때 화면을 맞춘다 */
+function refresh() {
+  if (!cur) return;
+  const stored = getQuiz(cur.id);
+  if (!stored) {
+    cur = null;
+    load(null);
+    return;
+  }
+  quizzes = listQuizzes();
+  if (contentText(stored) === curText) {
+    renderList();
+    return;
+  }
+  const y = window.scrollY;
+  openQuiz(stored);
+  renderAll();
+  window.scrollTo(0, y);
+}
+window.addEventListener('storage', (e) => {
+  if (e.key === 'gb-quizzes-v1') refresh();
+});
 
 const saveSoon = debounce(saveNow, 400);
 function saveNow() {
   if (!cur) return;
+  const text = contentText(cur);
+  if (text === curText) return; // 고친 것이 없으면 다른 탭·다른 PC에서 바뀐 내용을 덮어쓰지 않는다
   if (!saveQuiz(cur)) toast('저장 공간이 부족해서 저장하지 못했어요.', 4000, 'warn');
+  curText = text;
+  sync?.touch();
   const i = quizzes.findIndex((q) => q.id === cur.id);
   if (i >= 0) quizzes[i] = JSON.parse(JSON.stringify(cur));
   renderList();
@@ -34,15 +71,13 @@ window.addEventListener('beforeunload', saveNow);
 
 function select(id) {
   saveNow();
-  cur = getQuiz(id);
-  storageSet('gb-last-quiz', id);
+  openQuiz(getQuiz(id));
   history.replaceState(null, '', '?quiz=' + encodeURIComponent(id));
   renderAll();
 }
 
 // ── 화면 그리기 ─────────────────────────────────────────
 function renderAll() {
-  if (!Array.isArray(cur.tiebreakers)) cur.tiebreakers = [];
   renderList();
   $('#quiz-title').value = cur.title;
   $('#def-points').value = cur.defaultPoints;
@@ -480,7 +515,7 @@ function bind() {
     downloadText(`${safe}.골든벨.json`, JSON.stringify(data, null, 2), 'application/json');
   });
   $('#del-quiz').addEventListener('click', () => {
-    if (!confirm(`"${cur.title}" 문제 세트를 지울까요? (되돌릴 수 없어요)`)) return;
+    if (!confirm(`"${cur.title}" 문제 세트를 지울까요? (되돌릴 수 없어요)` + (sync?.user ? '\n\n로그인한 다른 PC에서도 함께 지워져요.' : ''))) return;
     deleteQuiz(cur.id);
     storageSet('gb-last-quiz', null);
     cur = null;
@@ -517,14 +552,69 @@ function bind() {
   $('#paste-btn').addEventListener('click', openPaste);
   $('#template-btn').addEventListener('click', () => downloadText('골든벨_문제양식_예시.txt', '﻿' + TEMPLATE));
   $('#help-btn').addEventListener('click', () => $('#format-help').classList.toggle('hidden'));
-  $('#play').addEventListener('click', () => {
+  $('#play').addEventListener('click', async () => {
     saveNow();
     const ok = cur.questions.filter(isPlayable).length;
     const bad = cur.questions.length - ok;
     if (!ok) return toast('정답까지 입력된 문제가 있어야 해요.', 3000, 'warn');
     if (bad && !confirm(`정답이 없거나 내용이 빈 문제 ${bad}개는 빼고 ${ok}문제로 진행할까요?`)) return;
+    await sync?.settle(1500); // 방금 고친 것을 올릴 시간을 잠깐 준다
     location.href = 'host.html?quiz=' + encodeURIComponent(cur.id);
   });
+}
+
+// ── 여러 PC에서 같은 문제 보기 (구글 로그인) ────────────
+function startSync() {
+  sync = new QuizSync({
+    flush: saveNow,
+    changed: refresh,
+    state: renderSync,
+    note: (msg, kind) => toast(msg, 6000, kind),
+    confirmUpload: (list) =>
+      confirm(`이 PC에 있던 문제 세트 ${list.length}개를 내 계정에 올릴까요?\n\n${list.slice(0, 8).map((q) => '· ' + (q.title || '(제목 없음)')).join('\n')}${list.length > 8 ? '\n· …' : ''}\n\n[확인] 다른 PC에서도 보여요.\n[취소] 이 PC에만 남겨 둬요. (다른 선생님 것일 때)`),
+  });
+  $('#sync-in').addEventListener('click', () => signIn().catch((e) => toast(e.message, 7000, 'warn')));
+  $('#sync-out').addEventListener('click', async () => {
+    const n = sync.pending();
+    if (!confirm('로그아웃할까요?\n\n계정에 저장된 문제는 이 PC에서 지워지고, 다시 로그인하면 그대로 나와요.' + (n ? `\n\n⚠ 아직 올리지 못한 문제 ${n}개는 이 PC에 남겨 둬요.` : ''))) return;
+    const kept = await sync.signOut();
+    toast('로그아웃했어요.' + (kept ? ` 계정에 없는 문제 ${kept}개는 이 PC에 남아 있어요.` : ''), 4000, 'ok');
+  });
+  $('#sync-upload').addEventListener('click', () => sync.uploadLocalOnly());
+  $('#sync-off').classList.add('hidden');
+  $('#sync-box').classList.remove('hidden');
+  sync.init();
+}
+
+async function signIn() {
+  const ok = await sync.signIn();
+  if (ok) toast('로그인했어요. 이제 문제가 자동으로 맞춰져요 ☁', 3500, 'ok');
+  return ok;
+}
+
+function renderSync(s) {
+  const on = s.phase === 'on';
+  $('#sync-out-box').classList.toggle('hidden', on);
+  $('#sync-on-box').classList.toggle('hidden', !on);
+  $('#sync-in').disabled = s.phase === 'loading' || s.phase === 'error';
+  $('#sync-in').textContent = s.phase === 'loading' ? '준비 중…' : 'G  구글 계정으로 로그인';
+  $('#sync-err').textContent = s.error || '';
+  if (!on) return;
+  $('#sync-user').textContent = s.user.email || s.user.displayName || '로그인됨';
+  const st = $('#sync-state');
+  const [text, cls] = s.error
+    ? ['⚠ 맞추지 못함 — 문제는 이 PC에 저장돼 있어요', 'bad']
+    : !s.online
+      ? ['📴 인터넷 끊김 — 이 PC에 저장해 두고, 연결되면 올려요', 'wait']
+      : !s.loaded
+        ? ['⏳ 문제를 불러오는 중…', 'wait']
+        : s.pending
+          ? ['⏳ 올리는 중…', 'wait']
+          : ['✅ 내 계정에 저장됨', 'ok'];
+  st.textContent = text;
+  st.className = 'sync-state ' + cls;
+  $('#sync-local').classList.toggle('hidden', !s.localOnly);
+  $('#sync-local-n').textContent = `이 PC에만 있는 문제 ${s.localOnly}개`;
 }
 
 async function start() {
@@ -533,16 +623,29 @@ async function start() {
   bind();
   load(null);
   $('#change-pw').addEventListener('click', async () => {
-    if (await changePasswordDialog()) toast('비밀번호를 바꿨어요 🔑', 2500, 'ok');
+    if (!(await changePasswordDialog())) return;
+    sync?.pushPassword();
+    toast('비밀번호를 바꿨어요 🔑', 2500, 'ok');
   });
-  $('#lock-btn').addEventListener('click', () => {
+  $('#lock-btn').addEventListener('click', async () => {
     saveNow();
     lockTeacher();
+    await sync?.settle(1500);
     location.href = 'index.html';
   });
   // 처음 비밀번호(qwer1234)로 들어왔다면 바로 바꾸는 창
-  if (await promptChangeIfDefault()) toast('새 비밀번호로 바꿨어요. 다음부터는 새 비밀번호로 들어오세요 🔑', 3500, 'ok');
+  if (SYNC_ON) startSync();
+  const google = SYNC_ON && (async () => {
+    if (!(await signIn())) return false;
+    await sync.passwordReady();
+    if (!isDefaultPassword()) return true;
+    throw new Error('로그인됐어요. 계정에 저장된 비밀번호가 없으니 새 비밀번호를 정해 주세요.');
+  });
+  if (await promptChangeIfDefault({ google })) {
+    sync?.pushPassword();
+    toast('새 비밀번호로 바꿨어요. 다음부터는 새 비밀번호로 들어오세요 🔑', 3500, 'ok');
+  }
 }
 
 start();
-window.__gbTeacher = { parseQuestions, extractLines, get cur() { return cur; } };
+window.__gbTeacher = { parseQuestions, extractLines, get cur() { return cur; }, get sync() { return sync; } };
