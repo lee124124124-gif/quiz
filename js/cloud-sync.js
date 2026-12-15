@@ -1,46 +1,22 @@
-// 여러 PC에서 같은 문제 보기: 구글 계정으로 로그인하면 문제 세트와 선생님 비밀번호를 Firebase에 맞춘다.
+// 여러 PC에서 같은 문제 보기: 비밀번호로 이어진 선생님 계정(account.js)에 문제 세트를 맞춘다.
 // 편집은 늘 이 PC(localStorage)에서 하고, 이 모듈이 뒤에서 서버와 맞춘다. 그래서 인터넷이 끊겨도 계속 쓸 수 있다.
 //
 // 서버 구조 (본인 계정만 읽고 쓸 수 있음 - firebase-rules.json)
 //   users/{uid}/quizzes/{문제세트 id} = "판번호|JSON"   (지운 것은 "판번호|" 로 표시를 남긴다)
-//   users/{uid}/pw                    = 비밀번호 해시 기록 JSON
 //
 // 이 PC에는 세트마다 "마지막으로 서버와 같았던 판번호(r)와 내용(k)"을 적어 둔다.
 //   내용이 k와 다르면 → 이 PC에서 고쳤다.  서버 판번호가 r과 다르면 → 다른 PC에서 고쳤다.
 //   둘 다면 → 겹침. 서버 것을 쓰고, 이 PC에서 고친 것은 사본으로 따로 남긴다 (아무것도 버리지 않는다).
-/* global firebase */
-import { FIREBASE_URL, FIREBASE_AUTH } from './config.js';
 import { uid, storageGet, storageSet, storageDel } from './util.js';
 import { allQuizzes, getQuiz, putQuiz, removeQuiz, reviveQuiz, copyQuiz, contentKey, isBlank, isThrowaway } from './storage.js';
-import { getPasswordRecord, setPasswordRecord } from './auth.js';
+import { loadAuth, loadScript, isTeacher, signOutAccount, unlink } from './account.js';
 
-export const SYNC_ON = !!(FIREBASE_URL && FIREBASE_AUTH.apiKey);
-
-const META = 'gb-sync-v1'; // { uid, items: { id: { r, k } | { local: true } }, pwDirty }
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(src));
-    document.head.append(s);
-  });
-}
+const META = 'gb-sync-v1'; // { uid, items: { id: { r, k } | { local: true } } }
 
 function split(v) {
   const i = typeof v === 'string' ? v.indexOf('|') : -1;
   return i > 0 ? { r: v.slice(0, i), j: v.slice(i + 1) } : null;
 }
-
-const SIGN_IN_ERRORS = {
-  'auth/popup-blocked': '브라우저가 로그인 창을 막았어요. 주소창 오른쪽의 팝업 차단 표시를 눌러 허용해 주세요.',
-  'auth/unauthorized-domain': `Firebase 콘솔의 "승인된 도메인"에 ${location.hostname} 을 추가해야 해요.`,
-  'auth/operation-not-allowed': 'Firebase 콘솔에서 Google 로그인을 아직 켜지 않았어요.',
-  'auth/configuration-not-found': 'Firebase 콘솔에서 Authentication(로그인)을 아직 시작하지 않았어요.',
-  'auth/network-request-failed': '인터넷 연결이 불안정하거나 학교망이 구글 로그인을 막고 있어요.',
-};
-const SILENT = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'];
 
 export class QuizSync {
   /**
@@ -61,42 +37,29 @@ export class QuizSync {
   // ── 시작 / 로그인 ─────────────────────────────────────
   async init() {
     try {
-      if (!window.firebase) await loadScript('vendor/firebase-app-compat.js');
+      this.auth = await loadAuth();
       if (!window.firebase.database) await loadScript('vendor/firebase-database-compat.js');
-      if (!window.firebase.auth) await loadScript('vendor/firebase-auth-compat.js');
     } catch {
-      this.set('error', '인터넷에 연결되면 새로고침해 주세요.');
+      this.set('out');
       return;
     }
-    const fb = window.firebase;
-    if (!fb.apps.length) fb.initializeApp({ ...FIREBASE_AUTH, databaseURL: FIREBASE_URL });
-    this.auth = fb.auth();
-    this.auth.languageCode = 'ko';
-    this.db = fb.database();
+    this.db = window.firebase.database();
     this.db.ref('.info/connected').on('value', (s) => {
       this.online = s.val() === true;
       if (this.online) this.merge();
       this.emit();
     });
-    this.auth.onAuthStateChanged((u) => (u ? this.attach(u) : this.detach()));
+    this.auth.onAuthStateChanged((u) => {
+      if (isTeacher(u)) this.attach(u);
+      else {
+        if (u) this.auth.signOut(); // 예전 방식(구글 로그인)으로 남아 있던 로그인
+        this.detach();
+      }
+    });
   }
 
-  /** 로그인 창. 반드시 버튼을 누른 순간에 불러야 브라우저가 창을 막지 않는다 */
-  async signIn() {
-    if (!this.auth) throw new Error('아직 준비 중이에요. 잠시 뒤 다시 눌러 주세요.');
-    const provider = new window.firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    try {
-      await this.auth.signInWithPopup(provider);
-      return true;
-    } catch (e) {
-      if (SILENT.includes(e.code)) return false;
-      throw new Error(SIGN_IN_ERRORS[e.code] || `로그인하지 못했어요. (${e.code || e.message})`);
-    }
-  }
-
-  /** 로그아웃: 계정에 저장이 끝난 문제는 이 PC에서 지운다 (공용 PC에 정답이 남지 않게) */
-  async signOut() {
+  /** 이 PC에서 지우고 나가기: 계정에 저장이 끝난 문제는 이 PC에서 지운다 (공용 PC에 정답이 남지 않게) */
+  async wipe() {
     this.h.flush();
     this.merge();
     await this.settle(4000);
@@ -109,8 +72,8 @@ export class QuizSync {
       else if (!isThrowaway(q)) kept++;
     }
     storageDel(META);
-    await this.auth.signOut();
-    this.h.changed();
+    unlink();
+    await signOutAccount().catch(() => {});
     return kept;
   }
 
@@ -120,15 +83,13 @@ export class QuizSync {
     this.user = user;
     this.remote = null;
     this.error = '';
-    this.pwSeen = false;
     this.phase = 'on';
     const meta = this.meta();
     this.fresh = meta.uid !== user.uid;
-    if (this.fresh) this.saveMeta({ uid: user.uid, items: {}, pwDirty: false });
+    if (this.fresh) this.saveMeta({ uid: user.uid, items: {} });
     const root = this.db.ref('users/' + user.uid);
     const failed = (e) => this.set('on', /permission/i.test(String(e.code || e.message)) ? 'Firebase 규칙을 새 내용으로 다시 게시해야 해요.' : '서버에서 문제를 불러오지 못했어요.');
     this.qRef = root.child('quizzes');
-    this.pRef = root.child('pw');
     this.qRef.on('value', (s) => {
       const map = new Map();
       s.forEach((c) => {
@@ -138,14 +99,12 @@ export class QuizSync {
       this.remote = map;
       this.merge();
     }, failed);
-    this.pRef.on('value', (s) => this.onPassword(s.val()), () => {});
     this.emit();
   }
 
   off() {
     this.qRef?.off();
-    this.pRef?.off();
-    this.qRef = this.pRef = null;
+    this.qRef = null;
     clearTimeout(this.timer);
     this.user = null;
     this.remote = null;
@@ -159,7 +118,7 @@ export class QuizSync {
   // ── 문제 맞추기 ───────────────────────────────────────
   meta() {
     const m = storageGet(META, null);
-    return m && m.items ? m : { uid: null, items: {}, pwDirty: false };
+    return m && m.items ? m : { uid: null, items: {} };
   }
   saveMeta(m) {
     storageSet(META, m);
@@ -297,44 +256,6 @@ export class QuizSync {
     for (const id of Object.keys(meta.items)) if (meta.items[id].local) delete meta.items[id];
     this.saveMeta(meta);
     this.merge();
-  }
-
-  // ── 비밀번호 맞추기 ───────────────────────────────────
-  onPassword(v) {
-    const meta = this.meta();
-    const mine = getPasswordRecord();
-    let rec = null;
-    try {
-      rec = v ? JSON.parse(v) : null;
-    } catch {
-      /* 무시 */
-    }
-    if (rec && rec.salt && rec.hash && !meta.pwDirty) {
-      if (!mine || mine.hash !== rec.hash) {
-        setPasswordRecord(rec);
-        this.h.note('이 PC의 선생님 비밀번호를 다른 PC에서 쓰던 것과 똑같이 맞췄어요 🔑', 'ok');
-      }
-    } else if (mine && (!rec || rec.hash !== mine.hash)) this.pushPassword();
-    this.pwSeen = true;
-    this.wake();
-  }
-
-  /** 이 PC에서 비밀번호를 바꿨다 */
-  async pushPassword() {
-    const rec = getPasswordRecord();
-    if (!this.pRef || !rec) return;
-    this.saveMeta({ ...this.meta(), pwDirty: true });
-    try {
-      await this.pRef.set(JSON.stringify(rec));
-      if (this.user) this.saveMeta({ ...this.meta(), pwDirty: false });
-    } catch {
-      /* 다음에 연결될 때 다시 */
-    }
-  }
-
-  /** 로그인 직후, 계정에 저장된 비밀번호를 받아올 때까지 잠깐 기다린다 */
-  passwordReady(ms = 6000) {
-    return this.until(() => this.pwSeen, ms);
   }
 
   // ── 상태 ──────────────────────────────────────────────

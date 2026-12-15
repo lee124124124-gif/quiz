@@ -1,5 +1,5 @@
 // 문제 세트 저장소 (교사 브라우저의 localStorage).
-// 구글 계정으로 로그인하면 cloud-sync.js 가 여기 내용을 서버와 맞춘다.
+// 선생님 계정에 이어져 있으면 cloud-sync.js 가 여기 내용을 서버와 맞춘다.
 import { storageGet, storageSet, uid, hashText } from './util.js';
 import { QUESTION_DEFAULTS } from './config.js';
 

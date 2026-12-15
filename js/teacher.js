@@ -3,13 +3,14 @@ import { listQuizzes, getQuiz, saveQuiz, deleteQuiz, newQuiz, newQuestion, sanit
 import { extractLines } from './importers.js';
 import { parseQuestions } from './parser.js';
 import { $, h, toast, debounce, downloadText, storageGet, storageSet } from './util.js';
-import { requireTeacher, promptChangeIfDefault, changePasswordDialog, lockTeacher, isDefaultPassword } from './auth.js';
-import { QuizSync, SYNC_ON } from './cloud-sync.js';
+import { requireTeacher, promptChangeIfDefault, passwordDialog, lockTeacher, forgetPassword, trustLocal } from './auth.js';
+import { ACCOUNT_ON } from './account.js';
+import { QuizSync } from './cloud-sync.js';
 
 let quizzes = [];
 let cur = null;
 let curText = ''; // 마지막으로 저장(또는 불러온) 내용. 이 탭에서 정말 고쳤을 때만 저장하기 위해 비교한다
-let sync = null; // 여러 PC에서 같은 문제 보기 (구글 로그인)
+let sync = null; // 여러 PC에서 같은 문제 보기
 
 // ── 불러오기 / 저장 ─────────────────────────────────────
 function load(selectId) {
@@ -515,7 +516,7 @@ function bind() {
     downloadText(`${safe}.골든벨.json`, JSON.stringify(data, null, 2), 'application/json');
   });
   $('#del-quiz').addEventListener('click', () => {
-    if (!confirm(`"${cur.title}" 문제 세트를 지울까요? (되돌릴 수 없어요)` + (sync?.user ? '\n\n로그인한 다른 PC에서도 함께 지워져요.' : ''))) return;
+    if (!confirm(`"${cur.title}" 문제 세트를 지울까요? (되돌릴 수 없어요)` + (sync?.user ? '\n\n같은 비밀번호를 쓰는 다른 PC에서도 함께 지워져요.' : ''))) return;
     deleteQuiz(cur.id);
     storageSet('gb-last-quiz', null);
     cur = null;
@@ -563,7 +564,7 @@ function bind() {
   });
 }
 
-// ── 여러 PC에서 같은 문제 보기 (구글 로그인) ────────────
+// ── 여러 PC에서 같은 문제 보기 ────────────
 function startSync() {
   sync = new QuizSync({
     flush: saveNow,
@@ -571,14 +572,22 @@ function startSync() {
     state: renderSync,
     note: (msg, kind) => toast(msg, 6000, kind),
     confirmUpload: (list) =>
-      confirm(`이 PC에 있던 문제 세트 ${list.length}개를 내 계정에 올릴까요?\n\n${list.slice(0, 8).map((q) => '· ' + (q.title || '(제목 없음)')).join('\n')}${list.length > 8 ? '\n· …' : ''}\n\n[확인] 다른 PC에서도 보여요.\n[취소] 이 PC에만 남겨 둬요. (다른 선생님 것일 때)`),
+      trustLocal() ||
+      confirm(`이 PC에 있던 문제 세트 ${list.length}개도 다른 PC에서 같이 볼까요?\n\n${list.slice(0, 8).map((q) => '· ' + (q.title || '(제목 없음)')).join('\n')}${list.length > 8 ? '\n· …' : ''}\n\n[확인] 같은 비밀번호를 쓰는 모든 PC에 나와요.\n[취소] 이 PC에만 남겨 둬요. (다른 선생님 것일 때)`),
   });
-  $('#sync-in').addEventListener('click', () => signIn().catch((e) => toast(e.message, 7000, 'warn')));
+  $('#sync-in').addEventListener('click', async () => {
+    if (!(await passwordDialog({ mode: 'link' }))) return;
+    if (!sync.auth) sync.init(); // 처음 열 때 인터넷이 안 됐던 경우
+    toast('이었어요. 이제 문제가 자동으로 맞춰져요 ☁', 3500, 'ok');
+  });
   $('#sync-out').addEventListener('click', async () => {
     const n = sync.pending();
-    if (!confirm('로그아웃할까요?\n\n계정에 저장된 문제는 이 PC에서 지워지고, 다시 로그인하면 그대로 나와요.' + (n ? `\n\n⚠ 아직 올리지 못한 문제 ${n}개는 이 PC에 남겨 둬요.` : ''))) return;
-    const kept = await sync.signOut();
-    toast('로그아웃했어요.' + (kept ? ` 계정에 없는 문제 ${kept}개는 이 PC에 남아 있어요.` : ''), 4000, 'ok');
+    if (!confirm('이 PC에서 문제를 지우고 나갈까요?\n\n저장된 문제는 사라지지 않아요. 어느 PC에서든 비밀번호를 입력하면 다시 나와요.' + (n ? `\n\n⚠ 아직 올리지 못한 문제 ${n}개는 이 PC에 남겨 둬요.` : ''))) return;
+    const kept = await sync.wipe();
+    cur = null; // 나가면서 지운 문제를 다시 저장하지 않게
+    if (!kept) forgetPassword(); // 남은 문제가 있으면 비밀번호 잠금도 남겨 둔다
+    lockTeacher();
+    location.href = 'index.html';
   });
   $('#sync-upload').addEventListener('click', () => sync.uploadLocalOnly());
   $('#sync-off').classList.add('hidden');
@@ -586,21 +595,13 @@ function startSync() {
   sync.init();
 }
 
-async function signIn() {
-  const ok = await sync.signIn();
-  if (ok) toast('로그인했어요. 이제 문제가 자동으로 맞춰져요 ☁', 3500, 'ok');
-  return ok;
-}
-
 function renderSync(s) {
   const on = s.phase === 'on';
   $('#sync-out-box').classList.toggle('hidden', on);
   $('#sync-on-box').classList.toggle('hidden', !on);
-  $('#sync-in').disabled = s.phase === 'loading' || s.phase === 'error';
-  $('#sync-in').textContent = s.phase === 'loading' ? '준비 중…' : 'G  구글 계정으로 로그인';
+  $('#sync-in').disabled = s.phase === 'loading';
   $('#sync-err').textContent = s.error || '';
   if (!on) return;
-  $('#sync-user').textContent = s.user.email || s.user.displayName || '로그인됨';
   const st = $('#sync-state');
   const [text, cls] = s.error
     ? ['⚠ 맞추지 못함 — 문제는 이 PC에 저장돼 있어요', 'bad']
@@ -610,7 +611,7 @@ function renderSync(s) {
         ? ['⏳ 문제를 불러오는 중…', 'wait']
         : s.pending
           ? ['⏳ 올리는 중…', 'wait']
-          : ['✅ 내 계정에 저장됨', 'ok'];
+          : ['✅ 저장됨 — 다른 PC에서도 나와요', 'ok'];
   st.textContent = text;
   st.className = 'sync-state ' + cls;
   $('#sync-local').classList.toggle('hidden', !s.localOnly);
@@ -623,9 +624,7 @@ async function start() {
   bind();
   load(null);
   $('#change-pw').addEventListener('click', async () => {
-    if (!(await changePasswordDialog())) return;
-    sync?.pushPassword();
-    toast('비밀번호를 바꿨어요 🔑', 2500, 'ok');
+    if (await passwordDialog({ mode: 'change' })) toast('비밀번호를 바꿨어요. 다른 PC에서도 새 비밀번호를 쓰세요 🔑', 4000, 'ok');
   });
   $('#lock-btn').addEventListener('click', async () => {
     saveNow();
@@ -634,17 +633,8 @@ async function start() {
     location.href = 'index.html';
   });
   // 처음 비밀번호(qwer1234)로 들어왔다면 바로 바꾸는 창
-  if (SYNC_ON) startSync();
-  const google = SYNC_ON && (async () => {
-    if (!(await signIn())) return false;
-    await sync.passwordReady();
-    if (!isDefaultPassword()) return true;
-    throw new Error('로그인됐어요. 계정에 저장된 비밀번호가 없으니 새 비밀번호를 정해 주세요.');
-  });
-  if (await promptChangeIfDefault({ google })) {
-    sync?.pushPassword();
-    toast('새 비밀번호로 바꿨어요. 다음부터는 새 비밀번호로 들어오세요 🔑', 3500, 'ok');
-  }
+  if (ACCOUNT_ON) startSync();
+  if (await promptChangeIfDefault()) toast('비밀번호를 정했어요. 다음부터는 이 비밀번호로 들어오세요 🔑', 3500, 'ok');
 }
 
 start();

@@ -48,8 +48,9 @@ function openDb() {
     dbPromise = (async () => {
       const url = String(FIREBASE_URL || '').trim().replace(/\/+$/, '');
       if (!URL_OK.test(url) && !URL_LOCAL.test(url)) throw fail('config', 'js/config.js 의 FIREBASE_URL 주소가 올바르지 않아요');
-      await loadScript('vendor/firebase-app-compat.js');
-      await loadScript('vendor/firebase-database-compat.js');
+      // 비밀번호 확인(account.js)이 먼저 불러 놓았으면 그대로 쓴다
+      if (!window.firebase) await loadScript('vendor/firebase-app-compat.js');
+      if (!window.firebase.database) await loadScript('vendor/firebase-database-compat.js');
       const fb = window.firebase;
       const app = fb.apps.length ? fb.app() : fb.initializeApp({ databaseURL: url });
       return app.database();

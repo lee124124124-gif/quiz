@@ -17,7 +17,7 @@ export const PUBLIC_URL = '';
 // Firebase 콘솔 → Realtime Database 화면 위쪽에 보이는 주소를 그대로 붙여 넣는다. (README의 "Firebase 연결하기")
 // 예) export const FIREBASE_URL = 'https://my-quiz-default-rtdb.asia-southeast1.firebasedatabase.app';
 
-// 여러 PC에서 같은 문제 보기(구글 로그인). apiKey 가 비어 있으면 이 기능은 꺼지고 문제는 이 PC에만 저장된다.
+// 여러 PC에서 같은 문제 보기(비밀번호로 잇기). apiKey 가 비어 있으면 이 기능은 꺼지고 문제는 이 PC에만 저장된다.
 // Firebase 콘솔 → 프로젝트 설정 → 일반 → 내 앱(웹)의 firebaseConfig 에서 복사한다. 이 값은 공개돼도 되는 값이다.
 export const FIREBASE_AUTH = {
   apiKey: 'AIzaSyD-oB1knwfrDWMNoLLi1pcU3ah0Z3OIDjo',
