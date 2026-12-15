@@ -1,0 +1,31 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "$code.matches(/^[A-Z0-9]{4,8}$/)",
+        ".write": "$code.matches(/^[A-Z0-9]{4,8}$/)",
+        "h": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "s": { ".validate": "newData.isString() && newData.val().length <= 30000" },
+        "b": {
+          "$n": { ".validate": "$n.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length <= 60000" }
+        },
+        "d": {
+          "$cid": {
+            "$id": { ".validate": "newData.isString() && newData.val().length <= 60000" }
+          }
+        },
+        "u": {
+          "$cid": {
+            "j": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "m": { ".validate": "newData.isString() && newData.val().length <= 300" },
+            "q": {
+              "$id": { ".validate": "newData.isString() && newData.val().length <= 1000" }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

@@ -1,10 +1,21 @@
-// 통신 계층 (PeerJS / WebRTC P2P).
-// 교사 화면(HostNet)이 "방"이 되고 학생(ClientNet)이 그 방에 직접 연결한다.
-// 게임 로직은 이 파일의 send / broadcast / onMessage 만 사용하므로,
-// 나중에 Firebase 같은 다른 방식으로 바꿀 때는 이 파일만 같은 모양으로 다시 만들면 된다.
+// 통신 계층. 교사 화면(HostNet)이 "방"이 되고 학생(ClientNet)이 그 방에 들어온다.
+// 게임 로직은 HostNet / ClientNet 의 send / broadcast / onMessage 만 사용한다.
+//   - config.js 의 FIREBASE_URL 이 있으면: Firebase를 거치는 방식 (net-cloud.js)
+//   - 비어 있으면: 기기끼리 직접 연결하는 P2P 방식 (이 파일, PeerJS / WebRTC)
 /* global Peer */
-import { PEER_PREFIX } from './config.js';
+import { PEER_PREFIX, FIREBASE_URL } from './config.js';
 import { randomCode } from './util.js';
+import { CloudHostNet, CloudClientNet } from './net-cloud.js';
+
+export const NET_KIND = FIREBASE_URL ? 'cloud' : 'p2p';
+
+/**
+ * 전송 간격(ms). snap: 선생님 → 모두 위치, full: 전체 위치, move/idle: 학생 → 선생님 (움직일 때/가만히 있을 때)
+ * Firebase는 무료 사용량이 정해져 있어서 조금 드물게 보낸다. 화면에서는 사이를 부드럽게 이어 그린다.
+ */
+export const NET_RATE = NET_KIND === 'cloud'
+  ? { snap: 180, full: 3000, move: 140, idle: 2500 }
+  : { snap: 0, full: 1000, move: 90, idle: 1000 };
 
 const PEER_OPTS = { debug: 1 };
 
@@ -13,7 +24,7 @@ function makePeer(id) {
   return id ? new window.Peer(id, PEER_OPTS) : new window.Peer(PEER_OPTS);
 }
 
-export class HostNet {
+class PeerHostNet {
   /**
    * @param {{onOpen?:(cid:string)=>void, onMessage?:(cid:string,msg:any)=>void, onClose?:(cid:string)=>void, onStatus?:(s:string)=>void}} handlers
    */
@@ -165,7 +176,7 @@ export class HostNet {
   }
 }
 
-export class ClientNet {
+class PeerClientNet {
   /**
    * @param {string} code 방 코드
    * @param {{onOpen?:()=>void, onMessage?:(msg:any)=>void, onClose?:()=>void, onStatus?:(s:string, detail?:any)=>void}} handlers
@@ -339,3 +350,6 @@ export class ClientNet {
     }
   }
 }
+
+export const HostNet = NET_KIND === 'cloud' ? CloudHostNet : PeerHostNet;
+export const ClientNet = NET_KIND === 'cloud' ? CloudClientNet : PeerClientNet;

@@ -101,17 +101,41 @@ powershell -ExecutionPolicy Bypass -File .\serve.ps1
 배포한 주소의 `teacher.html`에서 문제를 만들고 게임 방을 열면 QR 코드도 그 주소로 만들어집니다.
 (선생님은 로컬에서 열고 학생만 배포 주소로 들어오게 하려면 `js/config.js`의 `PUBLIC_URL`을 배포 주소로 적어 주세요.)
 
-## 연결 방식 (P2P)과 학교망
+## 연결 방식: Firebase(학교 와이파이용) 또는 P2P
 
-- 선생님 화면이 "게임 방(서버)" 역할을 하고, 학생 기기가 WebRTC로 선생님 화면에 **직접** 연결됩니다(PeerJS).
-  처음 서로를 찾을 때만 PeerJS 공개 신호 서버(`0.peerjs.com`)를 쓰고, 직접 연결이 막히면 PeerJS의 중계(TURN) 서버를 거칩니다.
-- 그래서 **선생님 화면(게임 방 탭)은 게임이 끝날 때까지 열어 두어야** 합니다. (다른 탭으로 가도 진행은 계속됩니다.)
-- 학생 화면이 "연결이 오래 걸리고 있어요"에서 멈추면 학교 방화벽이 WebRTC를 막는 경우일 수 있습니다.
-  → 휴대폰 데이터(LTE)로 바꿔 보거나, 선생님 PC와 학생 기기를 같은 와이파이에 연결해 보세요.
-  그래도 안 되면 연결 방식을 Firebase(클라우드)로 바꾸는 것이 가장 확실합니다. 통신 코드는 `js/net.js` 하나에
-  모여 있어서(`HostNet`, `ClientNet` 의 `send / broadcast / onMessage`), 이 파일만 같은 모양으로 바꾸면 됩니다.
-- 한 방에 30~40명 정도를 기준으로 만들었습니다. 선생님 PC가 모든 학생에게 위치를 보내므로 그보다 훨씬 많으면
-  선생님 PC와 네트워크 상태에 따라 느려질 수 있습니다.
+`js/config.js` 의 `FIREBASE_URL` 에 주소가 있으면 Firebase를 거쳐 연결하고, 비어 있으면 기기끼리 직접 연결(P2P)합니다.
+지금 어느 방식인지는 "게임 방 열기" 화면 맨 아래에 나옵니다.
+
+| | Firebase | P2P (PeerJS) |
+|---|---|---|
+| 학교 와이파이 | 일반 웹사이트와 같은 HTTPS 통로라 대부분 통과 | 막히는 경우가 많음 |
+| 준비 | 구글 계정으로 한 번 만들기 (아래) | 없음 |
+| 제한 | 무료: 동시 접속 100대, 한 달 내려받기 10GB | 선생님 PC 성능 |
+
+어느 방식이든 **선생님 화면(게임 방 탭)은 게임이 끝날 때까지 열어 두어야** 합니다. (다른 탭으로 가도 진행은 계속됩니다.)
+
+### Firebase 연결하기 (처음 한 번)
+
+1. <https://console.firebase.google.com> 에서 **프로젝트 만들기** (Google 애널리틱스는 꺼도 됩니다. 요금제는 무료 Spark 그대로)
+2. 왼쪽 메뉴 **Databases & Storage → Realtime Database → 데이터베이스 만들기**
+   - 위치: **싱가포르(asia-southeast1)** — 나중에 바꿀 수 없습니다.
+   - 보안 규칙: **잠금 모드**
+   - 이름이 비슷한 *Firestore* 가 아니라 **Realtime Database** 입니다.
+3. **규칙** 탭의 내용을 모두 지우고 [`firebase-rules.json`](firebase-rules.json) 내용을 통째로 붙여 넣은 뒤 **게시**
+4. **데이터** 탭 위쪽에 보이는 주소(`https://….firebasedatabase.app`)를 복사해서 `js/config.js` 의 `FIREBASE_URL` 에 넣고 다시 배포
+
+**학교에서 미리 확인하기**: 학교 와이파이에 연결한 학생 기기의 브라우저에서 `복사한 주소/.json` 을 열어 봅니다.
+`"error" : "Permission denied"` 라는 글자가 보이면 학교망에서 Firebase에 닿는다는 뜻이라 정상입니다.
+페이지가 아예 안 열리면 학교망이 Firebase도 막는 것이니 전산 담당자에게 `*.firebasedatabase.app` 허용을 요청하세요.
+
+### 알아 둘 점
+
+- 30명이 쉬지 않고 움직이는 조건으로 재 보니 1분에 약 5MB, 40분 수업이면 많아야 약 200MB입니다(시험용 서버 측정값).
+  10GB면 한 달에 50회쯤이고, 실제 사용량은 Firebase 콘솔의 **사용량** 탭에서 볼 수 있습니다.
+- 게임 중에는 닉네임·캐릭터·점수·위치와 지금 진행 중인 문제가 Firebase 서버를 거칩니다. 방을 닫거나 선생님 화면이 끊기면
+  그 방의 자료는 통째로 지워집니다. 학생들에게 실명 대신 **닉네임**을 쓰게 해 주세요.
+- 이 주소는 학생 화면에도 들어가므로 비밀이 아닙니다. 규칙 덕분에 방 목록은 볼 수 없지만, 방 코드를 아는 사람이
+  마음먹고 조작하면 그 게임을 방해할 수는 있습니다. 수업용 퀴즈 이상의 용도로는 쓰지 마세요.
 
 ## 문제 파일 형식
 
@@ -148,7 +172,9 @@ play.html         게임 참여 (학생)
 css/style.css
 js/
   config.js       월드 배치, O/X 구역 판정, 기본값
-  net.js          P2P 통신 (PeerJS) ← 다른 통신 방식으로 바꿀 때 이 파일만
+  net.js          통신 방식 고르기 + P2P 통신 (PeerJS)
+  net-cloud.js    Firebase를 거치는 통신
+  auth.js         선생님 비밀번호
   host.js         게임 진행·채점·순위·시상식·이어하기·결과 저장
   play.js         학생 화면
   gameview.js     3D 화면 공통(내 캐릭터 이동, 다른 캐릭터 보간, 연출)
@@ -164,7 +190,8 @@ js/
   parser.js       글자 → O/X 문제
   storage.js      문제 세트 저장 (localStorage)
   hud.js, util.js
-vendor/           Three.js, PeerJS, JSZip, pdf.js(+한글 CMap), qrcode-generator
+firebase-rules.json  Firebase 보안 규칙 (콘솔에 붙여 넣기)
+vendor/           Three.js, PeerJS, Firebase, JSZip, pdf.js(+한글 CMap), qrcode-generator
 fonts/            갈무리11 픽셀 폰트
 serve.ps1         로컬 확인용 서버
 ```
@@ -173,6 +200,7 @@ serve.ps1         로컬 확인용 서버
 
 - [Three.js](https://threejs.org) r160 — MIT
 - [PeerJS](https://peerjs.com) 1.5.4 — MIT
+- [Firebase JS SDK](https://github.com/firebase/firebase-js-sdk) 12.6.0 — Apache-2.0
 - [JSZip](https://stuk.github.io/jszip/) 3.10.1 — MIT
 - [pdf.js](https://mozilla.github.io/pdf.js/) 3.11.174 — Apache-2.0
 - [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 — MIT

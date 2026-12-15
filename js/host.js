@@ -8,7 +8,7 @@
 //     맞힌 학생은 tb(결정전 점수)가 1 올라 같은 점수 안에서 앞 순위가 된다. 점수는 그대로.
 import { GameView } from './gameview.js';
 import { AvatarEditor } from './avatar-editor.js';
-import { HostNet } from './net.js';
+import { HostNet, NET_KIND, NET_RATE } from './net.js';
 import { Sound } from './sound.js';
 import { PROTOCOL, WORLD, PODIUM, PUBLIC_URL, HOST_DEFAULT_SETTINGS, zoneAt } from './config.js';
 import { $, $$, h, sanitizeName, storageGet, storageSet, storageDel, toast, fontsReady, medal, downloadText, nowStamp, clamp, isTouchDevice, keepScreenAwake } from './util.js';
@@ -36,6 +36,7 @@ let lastSave = 0;
 let lastPanel = 0;
 let lastTickSec = -1;
 let lastFullSnap = 0;
+let lastSnap = 0;
 let pendingSession = null;
 let tieDialogOpen = false;
 
@@ -86,6 +87,9 @@ function init() {
   qs = quiz.questions.filter(isPlayable).map(clean);
   tbs = (quiz.tiebreakers || []).filter(isPlayable).map(clean);
   if (!qs.length) return fatal('정답까지 입력된 문제가 없어요. 문제 화면에서 문제를 먼저 만들어 주세요.');
+  $('#net-kind').textContent = NET_KIND === 'cloud'
+    ? '🌐 연결 방식: Firebase (학교 와이파이용)'
+    : '🔗 연결 방식: 기기끼리 직접 연결(P2P) — 학교 와이파이에서는 막힐 수 있어요';
   $('#quiz-info').textContent = `📚 ${quiz.title} · ${qs.length}문제` + (tbs.length ? ` · 결정 문제 ${tbs.length}개` : '');
   $('#back-link').href = 'teacher.html?quiz=' + encodeURIComponent(quiz.id);
 
@@ -400,23 +404,9 @@ function startTicker() {
   }
 }
 
-function tick() {
-  const now = performance.now();
-  // 끊김 판정: 30초 넘게 아무 신호가 없고 P2P 연결도 죽었을 때.
-  // (학생 창이 잠깐 뒤로 가 있어도 연결이 살아 있으면 90초까지는 참가 중으로 본다)
-  for (const P of G.players.values()) {
-    if (!P.online) continue;
-    const quiet = now - (P.lastSeen || 0);
-    const connAlive = P.cid ? net.alive(P.cid) : false;
-    if ((quiet > 30000 && !connAlive) || quiet > 90000) {
-      P.online = false;
-      rosterDirty = true;
-    }
-  }
-  if (!G.paused && G.endsAt && now >= G.endsAt) onTimer();
-
-  // 위치: 움직인 캐릭터만 보내고, 1초마다 한 번은 전체를 보낸다
-  const full = now - lastFullSnap > 1000;
+/** 위치 알리기: 움직인 캐릭터만 보내고, 가끔(NET_RATE.full) 한 번은 전체를 보낸다 */
+function sendSnapshot(now) {
+  const full = now - lastFullSnap > NET_RATE.full;
   if (full) lastFullSnap = now;
   const snap = [];
   const add = (id, x, y, z, ry, holder) => {
@@ -431,6 +421,27 @@ function tick() {
   if (snap.length) {
     net.broadcast({ t: 's', p: snap });
     view.applySnapshot(snap);
+  }
+}
+
+function tick() {
+  const now = performance.now();
+  // 끊김 판정: 30초 넘게 아무 신호가 없고 연결도 죽었을 때.
+  // (학생 창이 잠깐 뒤로 가 있어도 연결이 살아 있으면 90초까지는 참가 중으로 본다)
+  for (const P of G.players.values()) {
+    if (!P.online) continue;
+    const quiet = now - (P.lastSeen || 0);
+    const connAlive = P.cid ? net.alive(P.cid) : false;
+    if ((quiet > 30000 && !connAlive) || quiet > 90000) {
+      P.online = false;
+      rosterDirty = true;
+    }
+  }
+  if (!G.paused && G.endsAt && now >= G.endsAt) onTimer();
+
+  if (now - lastSnap >= NET_RATE.snap) {
+    lastSnap = now;
+    sendSnapshot(now);
   }
 
   if (rosterDirty && now - lastRosterSent > 300) {
@@ -930,8 +941,8 @@ function endGame() {
   G.ended = true;
   storageDel(SESSION_KEY);
   G.players.clear();
-  setTimeout(() => {
-    net.destroy();
+  setTimeout(async () => {
+    await net.destroy();
     location.href = 'teacher.html?quiz=' + encodeURIComponent(quiz.id);
   }, 400);
 }

@@ -1,7 +1,7 @@
 // 학생 화면: 닉네임/캐릭터 만들기 → 교사 방에 접속 → O/X 구역으로 이동해 문제 풀기.
 import { GameView } from './gameview.js';
 import { AvatarEditor } from './avatar-editor.js';
-import { ClientNet } from './net.js';
+import { ClientNet, NET_KIND, NET_RATE } from './net.js';
 import { Sound } from './sound.js';
 import { PROTOCOL, WORLD } from './config.js';
 import { $, h, uid, sanitizeName, normalizeCode, storageGet, storageSet, toast, isTouchDevice, fontsReady, keepScreenAwake } from './util.js';
@@ -235,7 +235,9 @@ function onStatus(s, detail) {
       showConn('선생님 화면과 연결이 끊겼어요', '선생님 화면이 다시 열리면 점수 그대로 자동으로 이어져요.');
       break;
     case 'slow':
-      showConn('연결이 오래 걸리고 있어요', '학교 네트워크가 P2P 연결을 막고 있을 수 있어요. 잠시 기다리거나, 와이파이 대신 휴대폰 데이터로 바꿔 보세요.' + (detail > 1 ? ` (${detail}번째 재시도)` : ''));
+      showConn('연결이 오래 걸리고 있어요', (NET_KIND === 'cloud'
+        ? '자동으로 계속 다시 시도하고 있어요. 인터넷이 되는지, 선생님 화면이 켜져 있는지 확인해 주세요.'
+        : '학교 네트워크가 P2P 연결을 막고 있을 수 있어요. 잠시 기다리거나, 와이파이 대신 휴대폰 데이터로 바꿔 보세요.') + (detail > 1 ? ` (${detail}번째 재시도)` : ''));
       break;
     case 'network':
       showConn('인터넷 연결을 확인하는 중...', '');
@@ -491,7 +493,7 @@ function sendMove(force = false, now = performance.now()) {
   const p = view.myState();
   if (!p) return;
   const moved = !lastSent || Math.abs(p.x - lastSent.x) + Math.abs(p.z - lastSent.z) + Math.abs(p.y - lastSent.y) > 0.02 || Math.abs(p.ry - lastSent.ry) > 0.05;
-  if (force || (moved && now - lastSend > 90) || now - lastSend > 1000) {
+  if (force || (moved && now - lastSend > NET_RATE.move) || now - lastSend > NET_RATE.idle) {
     lastSend = now;
     lastSent = p;
     net.send({ t: 'm', x: r2(p.x), y: r2(p.y), z: r2(p.z), ry: r2(p.ry) });

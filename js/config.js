@@ -11,6 +11,13 @@ export const PROTOCOL = 1;
 //     export const PUBLIC_URL = 'https://my-goldenbell.vercel.app/';
 export const PUBLIC_URL = '';
 
+// 학생과 선생님 화면을 이어 주는 방식.
+//   비워 두면  : P2P(기기끼리 직접 연결). 학교 와이파이가 막는 경우가 많다.
+//   주소를 넣으면: Firebase Realtime Database를 거쳐 연결. 일반 웹사이트와 같은 통로(HTTPS)를 써서 학교 와이파이용으로 알맞다.
+// Firebase 콘솔 → Realtime Database 화면 위쪽에 보이는 주소를 그대로 붙여 넣는다. (README의 "Firebase 연결하기")
+// 예) export const FIREBASE_URL = 'https://my-quiz-default-rtdb.asia-southeast1.firebasedatabase.app';
+export const FIREBASE_URL = 'https://quiz-c8c6c-default-rtdb.asia-southeast1.firebasedatabase.app';
+
 export const WORLD = {
   island: { minX: -28, maxX: 28, minZ: -20, maxZ: 22 },
   walk: { minX: -24.5, maxX: 24.5, minZ: -12.6, maxZ: 19.5 },
